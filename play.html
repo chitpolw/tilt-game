@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Tilt Controller</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; user-select: none; }
+    body { background: #1a1a2e; color: white; height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px; }
+    
+    .card { background: #16213e; padding: 25px; border-radius: 16px; width: 100%; max-width: 420px; box-shadow: 0 8px 25px rgba(0,0,0,0.4); }
+    h1 { font-size: 24px; margin-bottom: 10px; }
+    p { font-size: 15px; color: #bdc3c7; margin-bottom: 20px; line-height: 1.4; }
+    
+    .team-btns { display: flex; gap: 15px; margin-bottom: 15px; }
+    button {
+      flex: 1; padding: 18px; border: none; border-radius: 12px; font-size: 18px; font-weight: bold; color: white; cursor: pointer;
+    }
+    .btn-red { background: #ff4757; }
+    .btn-blue { background: #1e90ff; }
+    .btn-perm { background: #2ecc71; width: 100%; }
+
+    /* Controller Screen */
+    #controller-screen { display: none; width: 100%; height: 100%; flex-direction: column; justify-content: space-between; align-items: center; }
+    .tilt-meter {
+      width: 80%; height: 30px; background: rgba(0,0,0,0.4); border-radius: 15px; position: relative; overflow: hidden; border: 2px solid white;
+    }
+    #tilt-indicator {
+      width: 30px; height: 100%; background: #f1c40f; position: absolute; left: 50%; transform: translateX(-50%); border-radius: 10px;
+    }
+    #rotate-warning {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 99;
+      flex-direction: column; justify-content: center; align-items: center; padding: 20px;
+    }
+    @media (orientation: portrait) {
+      #rotate-warning.active { display: flex; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Step 1: Select Team & Grant Sensor Permission -->
+  <div class="card" id="setup-screen">
+    <h1>🏀 เลือกทีมของคุณ</h1>
+    <p>จับมือถือ <b>แนวนอน 2 มือ</b> เหมือนพวงมาลัย<br>หันหน้าจอเข้าหาตัว</p>
+    <div class="team-btns">
+      <button class="btn-red" onclick="joinTeam('RED')">🔴 ทีมแดง</button>
+      <button class="btn-blue" onclick="joinTeam('BLUE')">🔵 ทีมน้ำเงิน</button>
+    </div>
+  </div>
+
+  <!-- Step 2: Active Controller -->
+  <div id="controller-screen">
+    <h2 id="team-title" style="margin-top: 10px;">ทีมของคุณ</h2>
+    <div class="tilt-meter">
+      <div id="tilt-indicator"></div>
+    </div>
+    <div id="msg-box" style="font-size: 18px; font-weight: bold;">เอียงซ้าย - ขวา เพื่อบังคับตะกร้า!</div>
+    <button onclick="calibrateNow()" style="background: rgba(255,255,255,0.2); padding: 10px 20px; font-size: 14px; flex: none; margin-bottom: 10px;">
+      🎯 ตั้งศูนย์ตรงกลางใหม่
+    </button>
+  </div>
+
+  <!-- Portrait Warning Overlay -->
+  <div id="rotate-warning">
+    <div style="font-size: 50px; margin-bottom: 15px;">📱🔄</div>
+    <h2>กรุณาหมุนมือถือเป็นแนวนอน!</h2>
+    <p style="margin-top: 10px;">ถือสองมือเหมือนจับพวงมาลัยรถ</p>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+    import { getDatabase, ref, set, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDACPf9hCSqxd43IU98S2wCTgywcH_X05c",
+      authDomain: "tilt-battle.firebaseapp.com",
+      databaseURL: "https://tilt-battle-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "tilt-battle",
+      storageBucket: "tilt-battle.firebasestorage.app",
+      messagingSenderId: "404722453190",
+      appId: "1:404722453190:web:6e86fb4ce1b4442c7325c7"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const playerId = 'p_' + Math.random().toString(36).substr(2, 9);
+    let myTeam = null;
+    let rawBeta = 0;
+    let zeroOffset = 0;
+    let normalizedTilt = 0;
+
+    window.joinTeam = async (team) => {
+      // Request iOS 13+ DeviceOrientation permission
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const response = await DeviceOrientationEvent.requestPermission();
+          if (response !== 'granted') {
+            alert('กรุณากด "อนุญาต (Allow)" เพื่อให้เกมตรวจจับการเอียงมือถือได้ครับ');
+            return;
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      }
+
+      myTeam = team;
+      document.getElementById('setup-screen').style.display = 'none';
+      document.getElementById('controller-screen').style.display = 'flex';
+      document.getElementById('rotate-warning').classList.add('active');
+
+      document.body.style.background = team === 'RED' ? '#801b24' : '#103c6e';
+      document.getElementById('team-title').innerText = team === 'RED' ? '🔴 คุณอยู่ทีมสีแดง' : '🔵 คุณอยู่ทีมสีน้ำเงิน';
+
+      const playerRef = ref(db, `players/${playerId}`);
+      onDisconnect(playerRef).remove();
+
+      startSensor();
+    };
+
+    window.calibrateNow = () => {
+      zeroOffset = rawBeta;
+      document.getElementById('msg-box').innerText = "✅ ตั้งศูนย์ตรงกลางเรียบร้อย!";
+      setTimeout(() => {
+        document.getElementById('msg-box').innerText = "เอียงซ้าย - ขวา เพื่อบังคับตะกร้า!";
+      }, 1500);
+    };
+
+    // Listen to Host commands
+    onValue(ref(db, 'control'), (snapshot) => {
+      const ctrl = snapshot.val();
+      if (!ctrl || !myTeam) return;
+      if (ctrl.state === 'CALIBRATE') {
+        window.calibrateNow();
+      }
+    });
+
+    function startSensor() {
+      window.addEventListener('deviceorientation', (event) => {
+        if (event.beta === null) return;
+        rawBeta = event.beta;
+
+        // Calculate relative angle
+        let diff = rawBeta - zeroOffset;
+
+        // Check screen rotation direction so Left is always Left
+        const angle = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+        if (angle === -90 || angle === 270) {
+          diff = -diff;
+        }
+
+        // Deadzone (-5 to +5 deg) & Max Tilt (35 deg)
+        if (Math.abs(diff) < 5) {
+          normalizedTilt = 0;
+        } else {
+          const clamped = Math.max(-35, Math.min(35, diff));
+          normalizedTilt = Number((clamped / 35).toFixed(2));
+        }
+
+        // Update visual bar on phone
+        const pct = 50 + (normalizedTilt * 45);
+        document.getElementById('tilt-indicator').style.left = pct + '%';
+      });
+
+      // Send data to Firebase every 120ms (safe for 60 concurrent users)
+      setInterval(() => {
+        if (!myTeam) return;
+        set(ref(db, `players/${playerId}`), {
+          t: myTeam,
+          v: normalizedTilt
+        });
+      }, 120);
+    }
+  </script>
+</body>
+</html>

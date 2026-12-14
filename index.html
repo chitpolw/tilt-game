@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>Tilt Basket Battle - Host Screen</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+    body { background: #1a1a2e; color: white; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
+    
+    /* Top Control Bar */
+    #top-bar {
+      background: #16213e; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 2px solid #0f3460; z-index: 10;
+    }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      padding: 8px 14px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px;
+      transition: 0.2s;
+    }
+    button:hover { transform: scale(1.05); }
+    .btn-cal { background: #f39c12; color: #fff; }
+    .btn-test { background: #3498db; color: #fff; }
+    .btn-start { background: #2ecc71; color: #fff; font-size: 16px; padding: 8px 20px; }
+    .btn-reset { background: #e74c3c; color: #fff; }
+    
+    #status-banner {
+      background: #0f3460; text-align: center; padding: 10px; font-size: 24px; font-weight: bold; color: #f1c40f;
+      letter-spacing: 1px;
+    }
+
+    /* Main Arena */
+    #arena { display: flex; flex: 1; position: relative; }
+    .lane { flex: 1; position: relative; overflow: hidden; border-right: 4px dashed rgba(255,255,255,0.2); }
+    #lane-red { background: linear-gradient(180deg, #2c0b0e 0%, #4a1218 100%); }
+    #lane-blue { background: linear-gradient(180deg, #0b192c 0%, #122b4a 100%); border-right: none; }
+    
+    .score-board {
+      position: absolute; top: 15px; width: 100%; text-align: center; font-size: 32px; font-weight: bold;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.8); z-index: 5; pointer-events: none;
+    }
+    .player-count { font-size: 16px; opacity: 0.8; display: block; }
+
+    canvas { width: 100%; height: 100%; display: block; }
+
+    /* QR Overlay */
+    #qr-box {
+      position: absolute; bottom: 15px; left: 50%; transform: translateX(-50%);
+      background: white; color: #1a1a2e; padding: 10px; border-radius: 12px; text-align: center;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.5); z-index: 20; transition: 0.3s;
+    }
+    #qr-box.minimized { transform: translateX(-50%) scale(0.4); bottom: -40px; opacity: 0.6; }
+    #qr-box img { width: 130px; height: 130px; display: block; margin: 0 auto 5px; }
+    #qr-box p { font-size: 12px; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <div id="top-bar">
+    <div style="font-size: 20px; font-weight: bold;">🏀 TILT BATTLE <span id="timer-display" style="color:#2ecc71; margin-left:15px;">60s</span></div>
+    <div class="controls">
+      <button class="btn-cal" onclick="setGameState('CALIBRATE')">1. ตั้งศูนย์ (0°)</button>
+      <button class="btn-test" onclick="setGameState('TEST_LEFT')">2. ทดสอบซ้าย</button>
+      <button class="btn-test" onclick="setGameState('TEST_CENTER')">3. กลับกลาง</button>
+      <button class="btn-test" onclick="setGameState('TEST_RIGHT')">4. ทดสอบขวา</button>
+      <button class="btn-start" onclick="startGame()">5. เริ่มเกม!</button>
+      <button class="btn-reset" onclick="resetRoom()">ล้างห้อง</button>
+    </div>
+  </div>
+
+  <div id="status-banner">สแกน QR Code ด้านล่างเพื่อเลือกทีมและเตรียมพร้อม!</div>
+
+  <div id="arena">
+    <div class="lane" id="lane-red">
+      <div class="score-board" style="color: #ff6b6b;">
+        ทีมแดง: <span id="score-red">0</span>
+        <span class="player-count">ผู้เล่น: <span id="count-red">0</span> คน</span>
+      </div>
+      <canvas id="canvas-red"></canvas>
+    </div>
+
+    <div class="lane" id="lane-blue">
+      <div class="score-board" style="color: #4dabf7;">
+        ทีมน้ำเงิน: <span id="score-blue">0</span>
+        <span class="player-count">ผู้เล่น: <span id="count-blue">0</span> คน</span>
+      </div>
+      <canvas id="canvas-blue"></canvas>
+    </div>
+
+    <div id="qr-box" onclick="this.classList.toggle('minimized')" title="คลิกเพื่อย่อ/ขยาย QR">
+      <img id="qr-img" src="" alt="QR Code">
+      <p>สแกนเพื่อเล่น (คลิกเพื่อย่อ)</p>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+    import { getDatabase, ref, set, onValue, remove } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDACPf9hCSqxd43IU98S2wCTgywcH_X05c",
+      authDomain: "tilt-battle.firebaseapp.com",
+      databaseURL: "https://tilt-battle-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "tilt-battle",
+      storageBucket: "tilt-battle.firebasestorage.app",
+      messagingSenderId: "404722453190",
+      appId: "1:404722453190:web:6e86fb4ce1b4442c7325c7"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // Generate QR Code pointing to play.html in the same folder
+    const playUrl = window.location.href.replace('index.html', '').replace(/\/$/, '') + '/play.html';
+    document.getElementById('qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(playUrl)}`;
+
+    // Game State
+    let gameState = 'WAITING';
+    let players = {};
+    let timeLeft = 60;
+    let gameTimer = null;
+    let spawnTimer = null;
+
+    const teams = {
+      RED: { canvas: document.getElementById('canvas-red'), ctx: null, basketX: 0.5, score: 0, items: [], targetHit: false },
+      BLUE: { canvas: document.getElementById('canvas-blue'), ctx: null, basketX: 0.5, score: 0, items: [], targetHit: false }
+    };
+    teams.RED.ctx = teams.RED.canvas.getContext('2d');
+    teams.BLUE.ctx = teams.BLUE.canvas.getContext('2d');
+
+    function resizeCanvas() {
+      ['RED', 'BLUE'].forEach(t => {
+        teams[t].canvas.width = teams[t].canvas.parentElement.clientWidth;
+        teams[t].canvas.height = teams[t].canvas.parentElement.clientHeight;
+      });
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Listen to players
+    onValue(ref(db, 'players'), (snapshot) => {
+      players = snapshot.val() || {};
+      let rCount = 0, bCount = 0;
+      Object.values(players).forEach(p => {
+        if (p.t === 'RED') rCount++;
+        if (p.t === 'BLUE') bCount++;
+      });
+      document.getElementById('count-red').innerText = rCount;
+      document.getElementById('count-blue').innerText = bCount;
+    });
+
+    // Host Controls
+    window.setGameState = (state) => {
+      gameState = state;
+      clearInterval(gameTimer);
+      clearInterval(spawnTimer);
+      teams.RED.items = [];
+      teams.BLUE.items = [];
+      teams.RED.targetHit = false;
+      teams.BLUE.targetHit = false;
+
+      const banner = document.getElementById('status-banner');
+      if (state === 'CALIBRATE') {
+        banner.innerText = "🎯 ถือมือถือแนวนอนตั้งตรง! ระบบกำลังตั้งศูนย์ 0°...";
+        set(ref(db, 'control'), { state: 'CALIBRATE', ts: Date.now() });
+      } else if (state === 'TEST_LEFT') {
+        banner.innerText = "⬅️ ทดสอบ: ค่อยๆ เอียงซ้าย ดันตะกร้าไปทับจุดแดง!";
+        set(ref(db, 'control'), { state: 'TEST', ts: Date.now() });
+      } else if (state === 'TEST_CENTER') {
+        banner.innerText = "⬆️ ทดสอบ: ตั้งมือถือกลับมาตรงๆ!";
+        set(ref(db, 'control'), { state: 'TEST', ts: Date.now() });
+      } else if (state === 'TEST_RIGHT') {
+        banner.innerText = "➡️ ทดสอบ: ค่อยๆ เอียงขวา ดันตะกร้าไปทับจุดแดง!";
+        set(ref(db, 'control'), { state: 'TEST', ts: Date.now() });
+      }
+    };
+
+    window.startGame = () => {
+      gameState = 'PLAYING';
+      timeLeft = 60;
+      teams.RED.score = 0;
+      teams.BLUE.score = 0;
+      teams.RED.basketX = 0.5;
+      teams.BLUE.basketX = 0.5;
+      document.getElementById('qr-box').classList.add('minimized');
+      set(ref(db, 'control'), { state: 'PLAYING', ts: Date.now() });
+
+      clearInterval(gameTimer);
+      clearInterval(spawnTimer);
+
+      gameTimer = setInterval(() => {
+        timeLeft--;
+        document.getElementById('timer-display').innerText = timeLeft + 's';
+        
+        if (timeLeft > 40) {
+          document.getElementById('status-banner').innerText = "🟢 ช่วงที่ 1: วอร์มอัพ รับลูกบอลให้แม่น!";
+        } else if (timeLeft > 15) {
+          document.getElementById('status-banner').innerText = "🟡 ช่วงที่ 2: ระวังระเบิด💣 และบอลโบนัสซิกแซก⭐!";
+        } else if (timeLeft > 0) {
+          document.getElementById('status-banner').innerText = "🔥 15 วินาทีสุดท้าย: FEVER TIME! ตกมารัวๆ!";
+        } else {
+          clearInterval(gameTimer);
+          clearInterval(spawnTimer);
+          gameState = 'ENDED';
+          const winner = teams.RED.score > teams.BLUE.score ? "🏆 ทีมสีแดง ชนะ!" : 
+                         teams.BLUE.score > teams.RED.score ? "🏆 ทีมสีน้ำเงิน ชนะ!" : "🤝 เสมอกัน!";
+          document.getElementById('status-banner').innerText = `หมดเวลา! ${winner}`;
+        }
+      }, 1000);
+
+      // Spawner Loop
+      let tick = 0;
+      spawnTimer = setInterval(() => {
+        if (gameState !== 'PLAYING') return;
+        tick++;
+
+        // Phase 1 (60-41s): Slow, 1 ball every 2.4s
+        if (timeLeft > 40 && tick % 6 === 0) {
+          spawnWave(1, false, false);
+        }
+        // Phase 2 (40-16s): Medium, 1-2 items, bombs & zigzag every 1.6s
+        else if (timeLeft <= 40 && timeLeft > 15 && tick % 4 === 0) {
+          const count = Math.random() > 0.5 ? 2 : 1;
+          spawnWave(count, true, true);
+        }
+        // Phase 3 (15-1s): Chaos! Every 0.8s
+        else if (timeLeft <= 15 && tick % 2 === 0) {
+          const count = Math.random() > 0.4 ? 2 : 1;
+          spawnWave(count, true, true, 1.35);
+        }
+      }, 400);
+    };
+
+    function spawnWave(count, allowBomb, allowBonus, speedMult = 1) {
+      for (let i = 0; i < count; i++) {
+        const x = 0.1 + Math.random() * 0.8;
+        let type = 'BALL';
+        const r = Math.random();
+        if (allowBomb && r < 0.28) type = 'BOMB';
+        else if (allowBonus && r > 0.75) type = 'BONUS';
+
+        const baseSpeed = (type === 'BONUS' ? 0.0045 : 0.0035) * speedMult;
+        const itemData = { x, y: -0.05, type, speed: baseSpeed, phase: Math.random() * Math.PI * 2 };
+        
+        // Spawn identical items for fairness
+        teams.RED.items.push({ ...itemData });
+        teams.BLUE.items.push({ ...itemData });
+      }
+    }
+
+    window.resetRoom = () => {
+      if (confirm("ต้องการล้างรายชื่อผู้เล่นทั้งหมดและเริ่มใหม่ใช่ไหม?")) {
+        remove(ref(db, 'players'));
+        setGameState('WAITING');
+        document.getElementById('status-banner').innerText = "สแกน QR Code ด้านล่างเพื่อเลือกทีมและเตรียมพร้อม!";
+        document.getElementById('qr-box').classList.remove('minimized');
+      }
+    };
+
+    // Main Render & Physics Loop (60 FPS)
+    function updateAndDraw() {
+      ['RED', 'BLUE'].forEach(teamKey => {
+        const team = teams[teamKey];
+        const ctx = team.ctx;
+        const w = team.canvas.width;
+        const h = team.canvas.height;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Calculate average tilt of team
+        const teamPlayers = Object.values(players).filter(p => p.t === teamKey);
+        let avgTilt = 0;
+        if (teamPlayers.length > 0) {
+          const sum = teamPlayers.reduce((acc, p) => acc + (p.v || 0), 0);
+          avgTilt = sum / teamPlayers.length;
+        }
+
+        // Velocity-based basket movement (เอียงเร็วเลื่อนเร็ว เอียงช้าเลื่อนช้า ตั้งตรงหยุด)
+        if (gameState !== 'WAITING' && gameState !== 'CALIBRATE') {
+          team.basketX += avgTilt * 0.018;
+          team.basketX = Math.max(0.08, Math.min(0.92, team.basketX));
+        }
+
+        const basketY = h - 70;
+        const basketW = 110;
+        const basketH = 24;
+        const bx = team.basketX * w;
+
+        // Draw Test Target (Red/Green Circle) during TEST_LEFT / TEST_RIGHT
+        if (gameState === 'TEST_LEFT' || gameState === 'TEST_RIGHT') {
+          const targetX = gameState === 'TEST_LEFT' ? w * 0.2 : w * 0.8;
+          const dist = Math.abs(bx - targetX);
+          if (dist < 40) team.targetHit = true;
+
+          ctx.beginPath();
+          ctx.arc(targetX, basketY, 35, 0, Math.PI * 2);
+          ctx.fillStyle = team.targetHit ? 'rgba(46, 204, 113, 0.8)' : 'rgba(231, 76, 60, 0.8)';
+          ctx.fill();
+          ctx.strokeStyle = 'white';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          ctx.fillStyle = 'white';
+          ctx.font = 'bold 14px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(team.targetHit ? 'สำเร็จ!' : 'เป้าหมาย', targetX, basketY + 5);
+        }
+
+        // Draw Individual Player Dots above basket
+        teamPlayers.forEach((p, idx) => {
+          const dotX = (0.5 + (p.v || 0) * 0.42) * w;
+          const dotY = basketY - 35 - (idx % 4) * 10;
+          ctx.beginPath();
+          ctx.arc(dotX, dotY, 5, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+          ctx.fill();
+        });
+
+        // Draw Basket
+        ctx.fillStyle = teamKey === 'RED' ? '#ff4757' : '#1e90ff';
+        ctx.beginPath();
+        ctx.roundRect(bx - basketW / 2, basketY - basketH / 2, basketW, basketH, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Update & Draw Falling Items
+        if (gameState === 'PLAYING') {
+          for (let i = team.items.length - 1; i >= 0; i--) {
+            const item = team.items[i];
+            item.y += item.speed;
+            if (item.type === 'BONUS') {
+              item.x += Math.sin(item.y * 18 + item.phase) * 0.004;
+              item.x = Math.max(0.05, Math.min(0.95, item.x));
+            }
+
+            const ix = item.x * w;
+            const iy = item.y * h;
+
+            // Draw Emoji Icon
+            ctx.font = '34px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const icon = item.type === 'BALL' ? '🏀' : item.type === 'BOMB' ? '💣' : '⭐';
+            ctx.fillText(icon, ix, iy);
+
+            // Check Collision with Basket
+            if (Math.abs(iy - basketY) < 25 && Math.abs(ix - bx) < basketW / 2 + 15) {
+              if (item.type === 'BALL') team.score += 10;
+              else if (item.type === 'BONUS') team.score += 30;
+              else if (item.type === 'BOMB') team.score = Math.max(0, team.score - 20);
+              
+              team.items.splice(i, 1);
+              continue;
+            }
+
+            if (item.y > 1.05) team.items.splice(i, 1);
+          }
+          document.getElementById(`score-${teamKey.toLowerCase()}`).innerText = team.score;
+        }
+      });
+
+      requestAnimationFrame(updateAndDraw);
+    }
+    updateAndDraw();
+  </script>
+</body>
+</html>
