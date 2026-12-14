@@ -8,25 +8,32 @@
     body { background: #121212; color: white; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
     
     #top-bar {
-      background: #1e272e; padding: 10px 15px; display: flex; justify-content: space-between; align-items: center;
-      border-bottom: 2px solid #485460; z-index: 10;
+      background: #1e272e; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 2px solid #485460; z-index: 10; gap: 10px; flex-wrap: wrap;
     }
-    .controls { display: flex; gap: 6px; flex-wrap: wrap; }
+    .controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     button {
-      padding: 8px 12px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px;
+      padding: 7px 11px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px;
       transition: 0.2s;
     }
     button:hover { transform: scale(1.05); }
     .btn-cal { background: #f39c12; color: #fff; }
     .btn-tut { background: #3498db; color: #fff; }
-    .btn-start { background: #2ecc71; color: #fff; font-size: 15px; padding: 8px 18px; }
+    .btn-start { background: #2ecc71; color: #fff; font-size: 14px; padding: 7px 15px; }
     .btn-reset { background: #e74c3c; color: #fff; }
-    .btn-mute { background: #8e44ad; color: #fff; }
     .btn-bot { background: #2f3640; color: #f1c40f; border: 1px solid #f1c40f; }
     .btn-bot.active { background: #f1c40f; color: #121212; }
+
+    /* Audio Sliders */
+    .audio-panel {
+      display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.35);
+      padding: 5px 10px; border-radius: 8px; border: 1px solid #485460; font-size: 12px;
+    }
+    .slider-group { display: flex; align-items: center; gap: 4px; }
+    input[type="range"] { width: 65px; cursor: pointer; accent-color: #f1c40f; }
     
     #status-banner {
-      background: #2c3e50; text-align: center; padding: 10px; font-size: 22px; font-weight: bold; color: #f1c40f;
+      background: #2c3e50; text-align: center; padding: 9px; font-size: 21px; font-weight: bold; color: #f1c40f;
     }
 
     #arena { display: flex; flex: 1; position: relative; }
@@ -58,13 +65,26 @@
 <body>
 
   <div id="top-bar">
-    <div style="font-size: 18px; font-weight: bold;">⚔️ MONSTER COMPASS <span id="timer-display" style="color:#2ecc71; margin-left:10px;">03:00</span></div>
+    <div style="font-size: 18px; font-weight: bold;">⚔️ MONSTER COMPASS <span id="timer-display" style="color:#2ecc71; margin-left:8px;">03:00</span></div>
+    
     <div class="controls">
-      <button class="btn-cal" onclick="setMode('CALIBRATE')">1. ตั้งศูนย์ (หันตรง)</button>
-      <button class="btn-tut" onclick="setMode('TUT_ATTACK')">2. ฝึกตี (เขย่าขึ้น-ลง)</button>
-      <button class="btn-tut" onclick="setMode('TUT_HEAL')">3. ฝึกฮีล (เขย่าซ้าย-ขวา)</button>
+      <button class="btn-cal" onclick="setMode('CALIBRATE')">1. ตั้งศูนย์</button>
+      <button class="btn-tut" onclick="setMode('TUT_ATTACK')">2. ฝึกตี (ขึ้น-ลง)</button>
+      <button class="btn-tut" onclick="setMode('TUT_HEAL')">3. ฝึกฮีล (ซ้าย-ขวา)</button>
       <button class="btn-start" onclick="startGame()">4. เริ่มสู้จริง (3 นาที!)</button>
-      <button class="btn-mute" id="mute-btn" onclick="toggleMute()">🔊 เสียง: เปิด</button>
+      
+      <!-- Volume Sliders -->
+      <div class="audio-panel">
+        <div class="slider-group" title="ปรับระดับเสียงเพลงยุคกลาง">
+          <span>🎵 เพลง:</span>
+          <input type="range" id="bgm-vol" min="0" max="100" value="60" oninput="updateVolumes()">
+        </div>
+        <div class="slider-group" title="ปรับระดับเสียงเอฟเฟกต์ (ฟัน/โดนกัด/ตาย)">
+          <span>🔊 เอฟเฟกต์:</span>
+          <input type="range" id="sfx-vol" min="0" max="100" value="80" oninput="updateVolumes()">
+        </div>
+      </div>
+
       <button class="btn-bot" id="bot-btn" onclick="toggleBots()">🤖 จำลอง 60 บอท</button>
       <button class="btn-reset" onclick="resetRoom()">ล้างห้อง</button>
     </div>
@@ -119,10 +139,11 @@
     const db = getDatabase(app);
 
     // ==========================================
-    // 🎵 8-BIT RETRO SOUND ENGINE
+    // 🏰 32-BAR MEDIEVAL POLYPHONIC SOUND ENGINE
     // ==========================================
     let audioCtx = null;
-    let isMuted = false;
+    let bgmGainMultiplier = 0.6;
+    let sfxGainMultiplier = 0.8;
     let bgmInterval = null;
     let bgmStep = 0;
 
@@ -131,49 +152,129 @@
       if (audioCtx.state === 'suspended') audioCtx.resume();
     }
 
-    window.toggleMute = () => {
+    window.updateVolumes = () => {
       initAudio();
-      isMuted = !isMuted;
-      document.getElementById('mute-btn').innerText = isMuted ? "🔇 เสียง: ปิด" : "🔊 เสียง: เปิด";
-      if (isMuted) stopBGM();
-      else if (gameMode === 'PLAYING') startBGM(timeLeft <= 60 ? 130 : 170);
+      bgmGainMultiplier = document.getElementById('bgm-vol').value / 100;
+      sfxGainMultiplier = document.getElementById('sfx-vol').value / 100;
     };
 
-    function playTone(freq, duration, type = 'square', vol = 0.08, delay = 0) {
-      if (isMuted || !audioCtx || freq <= 0) return;
+    function playTone(freq, duration, type = 'square', baseVol = 0.08, delay = 0, isBGM = false) {
+      const mult = isBGM ? bgmGainMultiplier : sfxGainMultiplier;
+      if (mult <= 0 || !audioCtx || freq <= 0) return;
+
+      const finalVol = baseVol * mult;
       const now = audioCtx.currentTime + delay;
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
+      
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(vol, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      
+      gain.gain.setValueAtTime(finalVol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+      
       osc.connect(gain);
       gain.connect(audioCtx.destination);
+      
       osc.start(now);
       osc.stop(now + duration);
     }
 
-    function playSlashSound() { playTone(320, 0.06, 'sawtooth', 0.06, 0); playTone(160, 0.08, 'square', 0.06, 0.04); }
-    function playHealSound()  { playTone(659.25, 0.08, 'sine', 0.08, 0); playTone(880, 0.12, 'sine', 0.08, 0.06); }
-    function playKillSound()  { playTone(523.25, 0.08, 'square', 0.12, 0); playTone(783.99, 0.08, 'square', 0.12, 0.07); playTone(1046.5, 0.2, 'square', 0.12, 0.14); }
-    function playHurtSound()  { playTone(140, 0.15, 'sawtooth', 0.15, 0); playTone(95, 0.2, 'sawtooth', 0.15, 0.1); }
+    // SFX Functions (Controlled by sfxGainMultiplier)
+    function playSlashSound() {
+      playTone(340, 0.06, 'sawtooth', 0.12, 0, false);
+      playTone(170, 0.09, 'square', 0.12, 0.04, false);
+    }
+    function playHealSound() {
+      playTone(659.25, 0.09, 'sine', 0.14, 0, false);
+      playTone(880.00, 0.14, 'sine', 0.14, 0.07, false);
+    }
+    function playKillSound() {
+      playTone(587.33, 0.08, 'square', 0.18, 0, false);    // D5
+      playTone(880.00, 0.08, 'square', 0.18, 0.07, false); // A5
+      playTone(1174.66, 0.25, 'square', 0.18, 0.14, false); // D6
+    }
+    function playHurtSound() {
+      // เสียงโดนมอนสเตอร์กัด/ทุบ (เสียงต่ำกระแทก + สั่น)
+      playTone(150, 0.14, 'sawtooth', 0.26, 0, false);
+      playTone(85,  0.24, 'sawtooth', 0.26, 0.08, false);
+    }
 
-    const battleMelody = [
-      329.63, 329.63, 0, 329.63, 0, 261.63, 329.63, 0,
-      392.00, 0, 0, 0, 196.00, 0, 0, 0,
-      261.63, 0, 0, 196.00, 0, 0, 164.81, 0,
-      220.00, 0, 246.94, 0, 233.08, 220.00, 0, 0
+    // 32-Bar Medieval Fantasy RPG Composition (D Dorian / D Minor)
+    // 1 Bar = 4 eighth-note steps -> 32 Bars = 128 Steps total!
+    const N = {
+      _: 0,
+      D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, B3: 246.94, C4: 261.63,
+      D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88, C5: 523.25,
+      D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00
+    };
+
+    const medievalMelody128 = [
+      // === PART A: Knight's March (Bars 1-8 / Steps 0-31) ===
+      N.D4, N._,  N.A4, N.A4,   N.B4, N.C5, N.D5, N._,    // Bar 1-2
+      N.C5, N.B4, N.A4, N.G4,   N.A4, N._,  N._,  N._,    // Bar 3-4
+      N.F4, N._,  N.G4, N.A4,   N.B4, N._,  N.G4, N._,    // Bar 5-6
+      N.E4, N.F4, N.G4, N.E4,   N.D4, N._,  N._,  N._,    // Bar 7-8
+
+      // === PART B: Tavern & Valor Anthem (Bars 9-16 / Steps 32-63) ===
+      N.D5, N._,  N.C5, N.B4,   N.A4, N.B4, N.C5, N.A4,   // Bar 9-10
+      N.B4, N._,  N.A4, N.G4,   N.F4, N.G4, N.A4, N._,    // Bar 11-12
+      N.G4, N.A4, N.B4, N.C5,   N.D5, N.E5, N.F5, N.D5,   // Bar 13-14
+      N.E5, N.D5, N.C5, N.B4,   N.A4, N._,  N._,  N._,    // Bar 15-16
+
+      // === PART C: Siege of the Dragon (Bars 17-24 / Steps 64-95) ===
+      N.A4, N.D5, N.A4, N.F5,   N.E5, N.D5, N.C5, N.A4,   // Bar 17-18
+      N.G4, N.C5, N.G4, N.E5,   N.D5, N.C5, N.B4, N.G4,   // Bar 19-20
+      N.F4, N.A4, N.D5, N.F5,   N.G5, N.F5, N.E5, N.D5,   // Bar 21-22
+      N.E5, N._,  N.C5, N._,    N.D5, N._,  N._,  N._,    // Bar 23-24
+
+      // === PART D: Royal Fanfare & Bridge (Bars 25-32 / Steps 96-127) ===
+      N.A5, N._,  N.G5, N.F5,   N.E5, N.F5, N.G5, N.E5,   // Bar 25-26
+      N.F5, N._,  N.E5, N.D5,   N.C5, N.D5, N.E5, N.C5,   // Bar 27-28
+      N.D5, N.C5, N.B4, N.A4,   N.G4, N.F4, N.E4, N.G4,   // Bar 29-30
+      N.A4, N._,  N.E4, N._,    N.D4, N._,  N._,  N._     // Bar 31-32
     ];
 
-    function startBGM(stepMs = 170) {
+    const medievalLuteBass128 = [
+      // Bars 1-8 (D3 - A3 drone & walking lute)
+      N.D3, N._,  N.A3, N._,    N.D3, N._,  N.A3, N._,
+      N.C4, N._,  N.G3, N._,    N.D3, N.F3, N.A3, N._,
+      N.F3, N._,  N.C4, N._,    N.G3, N._,  N.B3, N._,
+      N.E3, N._,  N.A3, N._,    N.D3, N.A3, N.D3, N._,
+
+      // Bars 9-16
+      N.D3, N.A3, N.D4, N.A3,   N.A3, N.E3, N.A3, N._,
+      N.G3, N.D3, N.G3, N.B3,   N.D3, N.A3, N.D3, N._,
+      N.G3, N._,  N.D4, N._,    N.D3, N._,  N.A3, N._,
+      N.C4, N._,  N.G3, N._,    N.A3, N.E3, N.A3, N._,
+
+      // Bars 17-24 (Urgent galloping bass)
+      N.D3, N.D3, N.A3, N.D3,   N.D3, N.D3, N.A3, N.D3,
+      N.C4, N.C4, N.G3, N.C4,   N.G3, N.G3, N.D3, N.G3,
+      N.F3, N.F3, N.C4, N.F3,   N.G3, N.G3, N.D4, N.G3,
+      N.A3, N._,  N.A3, N._,    N.D3, N.A3, N.D3, N._,
+
+      // Bars 25-32 (Grand Finale cadence)
+      N.D3, N._,  N.A3, N._,    N.C4, N._,  N.G3, N._,
+      N.F3, N._,  N.C4, N._,    N.A3, N._,  N.E3, N._,
+      N.G3, N._,  N.D3, N._,    N.E3, N._,  N.G3, N._,
+      N.A3, N._,  N.A3, N._,    N.D3, N.A3, N.D3, N._
+    ];
+
+    function startBGM(stepMs = 190) {
       stopBGM();
-      if (isMuted) return;
       initAudio();
       bgmInterval = setInterval(() => {
-        if (isMuted || gameMode !== 'PLAYING') return;
-        const f = battleMelody[bgmStep % battleMelody.length];
-        if (f > 0) playTone(f, 0.12, 'triangle', 0.06, 0);
+        if (bgmGainMultiplier <= 0 || gameMode !== 'PLAYING') return;
+        const idx = bgmStep % 128;
+        const mFreq = medievalMelody128[idx];
+        const bFreq = medievalLuteBass128[idx];
+
+        // Channel 1: Medieval Flute / Shawm (Square wave, soft envelope)
+        if (mFreq > 0) playTone(mFreq, (stepMs / 1000) * 0.92, 'square', 0.055, 0, true);
+        // Channel 2: Medieval Lute / Harp pluck (Triangle wave)
+        if (bFreq > 0) playTone(bFreq, (stepMs / 1000) * 1.1, 'triangle', 0.11, 0, true);
+
         bgmStep++;
       }, stepMs);
     }
@@ -201,9 +302,7 @@
           const payload = {};
           for (let i = 1; i <= 60; i++) {
             const team = i <= 30 ? 'RED' : 'BLUE';
-            // Bots spread across -60, 0, +60 degrees
             const angle = ((i % 3) - 1) * 55 + (Math.random() * 16 - 8);
-            // 75% attack vertically, 25% heal horizontally
             const isHeal = (i % 4 === 0);
             payload[`bot_${i}`] = {
               t: team,
@@ -227,7 +326,7 @@
     let gameMode = 'WAITING';
     let players = {};
     let lastProcessedTs = {};
-    let timeLeft = 180; // 3 Minutes
+    let timeLeft = 180;
     let gameTimer = null;
     let spawnTimer = null;
 
@@ -247,7 +346,6 @@
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
 
-    // Listen to players & process Shake Hits/Heals
     onValue(ref(db, 'monster_game/players'), (snapshot) => {
       players = snapshot.val() || {};
       let rCount = 0, bCount = 0;
@@ -256,7 +354,6 @@
         if (p.t === 'RED') rCount++;
         if (p.t === 'BLUE') bCount++;
 
-        // Process new shake impulse only once per timestamp
         if (p.ts && p.ts !== lastProcessedTs[pid]) {
           lastProcessedTs[pid] = p.ts;
           handlePlayerAction(p);
@@ -275,21 +372,20 @@
       const now = Date.now();
       const isStunned = now < team.stunUntil;
 
-      // 1. HORIZONTAL SHAKE = HEAL TEAM HP (Works even when stunned to revive!)
+      // 1. HORIZONTAL SHAKE = HEAL
       if (p.heal > 0) {
         const healAmt = Math.round(p.heal * 0.6);
         team.hp = Math.min(team.maxHp, team.hp + healAmt);
         team.healGlow = 15;
         if (isStunned && team.hp >= 250) {
-          team.stunUntil = 0; // Revived!
+          team.stunUntil = 0;
         }
         addPopup(p.t, 0.5 + (Math.random()*0.1 - 0.05), 0.78, `+${healAmt} HP`, '#2ecc71', 18);
-        if (Math.random() < 0.3) playHealSound();
+        if (Math.random() < 0.35) playHealSound();
       }
 
-      // 2. VERTICAL SHAKE = ATTACK MONSTER IN FACING ANGLE
+      // 2. VERTICAL SHAKE = ATTACK
       if (p.atk > 0 && !isStunned) {
-        // Find monster matching player's angle (within ±26 degrees)
         let target = null;
         let closestDist = 999;
 
@@ -307,7 +403,7 @@
           target.hitFlash = 6;
           const pos = getMonsterXY(target.angle, target.dist, team.canvas.width, team.canvas.height);
           addPopup(p.t, pos.x / team.canvas.width, (pos.y - 30) / team.canvas.height, `-${dmg}`, dmg > 25 ? '#f1c40f' : '#ffffff', dmg > 25 ? 24 : 18);
-          if (Math.random() < 0.3) playSlashSound();
+          if (Math.random() < 0.35) playSlashSound();
         }
       }
     }
@@ -329,18 +425,17 @@
 
       const banner = document.getElementById('status-banner');
       if (mode === 'CALIBRATE') {
-        playTone(440, 0.15, 'sine', 0.1);
+        playTone(440, 0.15, 'sine', 0.12, 0, false);
         banner.innerText = "🎯 ทุกคนถือมือถือแนวตั้ง ชี้ตรงมาที่จอโปรเจกเตอร์เพื่อตั้งศูนย์ 0°!";
         set(ref(db, 'monster_game/control'), { mode: 'CALIBRATE', ts: Date.now() });
       } else if (mode === 'TUT_ATTACK') {
         banner.innerText = "⚔️ ฝึกโจมตี: บิดตัวหันไปทางหุ่นฟาง แล้ว 'เขย่าขึ้น-ลง' แรงๆ!";
         set(ref(db, 'monster_game/control'), { mode: 'PLAY', ts: Date.now() });
-        // Spawn 2 stationary training dummies (Left & Right)
         ['RED', 'BLUE'].forEach(t => {
           teams[t].hp = 1000;
           teams[t].monsters = [
-            { angle: -55, dist: 0.55, hp: 500, maxHp: 500, speed: 0, icon: '🎯', name: 'เป้าซ้าย', hitFlash: 0, isDummy: true },
-            { angle: 55,  dist: 0.55, hp: 500, maxHp: 500, speed: 0, icon: '🎯', name: 'เป้าขวา', hitFlash: 0, isDummy: true }
+            { angle: -55, dist: 0.55, hp: 500, maxHp: 500, speed: 0, icon: '🎯', hitFlash: 0, isDummy: true },
+            { angle: 55,  dist: 0.55, hp: 500, maxHp: 500, speed: 0, icon: '🎯', hitFlash: 0, isDummy: true }
           ];
         });
       } else if (mode === 'TUT_HEAL') {
@@ -368,7 +463,7 @@
         teams[t].stunUntil = 0;
       });
 
-      startBGM(170);
+      startBGM(190); // เริ่มเล่นเพลง Medieval 32 ห้อง
       clearInterval(gameTimer);
       clearInterval(spawnTimer);
 
@@ -384,7 +479,7 @@
           document.getElementById('status-banner').innerText = "🟡 นาทีที่ 2: บุกหลายทางพร้อมกัน! อย่าลืมเขย่าซ้าย-ขวาฮีลทีม!";
         } else if (timeLeft > 0) {
           document.getElementById('status-banner').innerText = "🔥 นาทีสุดท้าย: BOSS RUSH! มังกรยักษ์บุกกลางเลน!";
-          if (timeLeft === 60) startBGM(130);
+          if (timeLeft === 60) startBGM(145); // เร่งจังหวะเพลงยุคกลางในนาทีสุดท้าย!
         } else {
           clearInterval(gameTimer);
           clearInterval(spawnTimer);
@@ -404,16 +499,11 @@
         if (gameMode !== 'PLAYING') return;
         waveTick++;
 
-        // Minute 1 (180-121s): 1 monster every 5s
         if (timeLeft > 120 && waveTick % 5 === 0) {
           spawnWave(1);
-        }
-        // Minute 2 (120-61s): 2 monsters simultaneously every 6s
-        else if (timeLeft <= 120 && timeLeft > 60 && waveTick % 6 === 0) {
+        } else if (timeLeft <= 120 && timeLeft > 60 && waveTick % 6 === 0) {
           spawnWave(2);
-        }
-        // Minute 3 (60-1s): Boss at 58s, plus minions every 5s
-        else if (timeLeft === 58) {
+        } else if (timeLeft === 58) {
           spawnBoss();
         } else if (timeLeft < 58 && waveTick % 5 === 0) {
           spawnWave(2);
@@ -428,7 +518,7 @@
         const isMedium = Math.random() > 0.5 && timeLeft < 140;
         const mData = {
           angle: ang,
-          dist: 1.0, // 1.0 = edge of radar, 0.15 = reaches hero
+          dist: 1.0,
           hp: isMedium ? 750 : 350,
           maxHp: isMedium ? 750 : 350,
           speed: isMedium ? 0.0012 : 0.0018,
@@ -469,7 +559,6 @@
       }
     };
 
-    // Helper: Convert angle (-90 to +90) and distance (0 to 1) to Canvas X,Y
     function getMonsterXY(angleDeg, dist, w, h) {
       const heroX = w * 0.5;
       const heroY = h * 0.84;
@@ -481,7 +570,6 @@
       };
     }
 
-    // Main Render Loop
     function render() {
       ['RED', 'BLUE'].forEach(tKey => {
         const team = teams[tKey];
@@ -494,14 +582,12 @@
 
         ctx.clearRect(0, 0, w, h);
 
-        // 1. Draw 180-degree Radar Arc
         ctx.beginPath();
         ctx.arc(heroX, heroY, maxRadius, Math.PI, 0);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Draw Sector Guidelines (-60°, 0°, +60°)
         [-60, 0, 60].forEach(ang => {
           const edge = getMonsterXY(ang, 1.0, w, h);
           ctx.beginPath();
@@ -511,7 +597,6 @@
           ctx.stroke();
         });
 
-        // 2. Draw Player Aiming Lasers (shows where each person in team is facing!)
         const teamPlayers = Object.values(players).filter(p => p.t === tKey);
         teamPlayers.forEach(p => {
           const aimPos = getMonsterXY(p.a || 0, 0.85, w, h);
@@ -523,7 +608,6 @@
           ctx.stroke();
         });
 
-        // 3. Draw Hero at Center Bottom
         if (team.healGlow > 0) {
           ctx.beginPath();
           ctx.arc(heroX, heroY, 55, 0, Math.PI * 2);
@@ -544,11 +628,9 @@
           ctx.fillText('มึนงง! เขย่าซ้าย-ขวาฮีลด่วน!', heroX, heroY + 42);
         }
 
-        // 4. Update & Draw Monsters
         for (let i = team.monsters.length - 1; i >= 0; i--) {
           const m = team.monsters[i];
 
-          // Respawn training dummy if destroyed during tutorial
           if (m.hp <= 0) {
             playKillSound();
             if (m.isDummy) {
@@ -560,11 +642,9 @@
             }
           }
 
-          // Move toward hero
           if (m.dist > 0.18) {
             m.dist -= m.speed;
           } else if (gameMode === 'PLAYING') {
-            // Monster attacks hero every 2.5 seconds!
             m.atkCooldown = (m.atkCooldown || 0) + 1;
             if (m.atkCooldown >= 150) {
               m.atkCooldown = 0;
@@ -572,7 +652,7 @@
               playHurtSound();
               addPopup(tKey, 0.5, 0.75, `โดนตี -${m.dmg}!`, '#ff4757', 22);
               if (team.hp === 0 && Date.now() >= team.stunUntil) {
-                team.stunUntil = Date.now() + 5000; // Stunned 5s
+                team.stunUntil = Date.now() + 5000;
               }
             }
           }
@@ -581,11 +661,9 @@
           const shakeX = m.hitFlash > 0 ? (Math.random() * 10 - 5) : 0;
           if (m.hitFlash > 0) m.hitFlash--;
 
-          // Draw Monster Icon
           ctx.font = m.isBoss ? '85px sans-serif' : '50px sans-serif';
           ctx.fillText(m.icon, pos.x + shakeX, pos.y);
 
-          // Draw Monster HP Bar & Number
           const barW = m.isBoss ? 130 : 80;
           const hpPct = Math.max(0, m.hp / m.maxHp);
           ctx.fillStyle = '#000';
@@ -598,7 +676,6 @@
           ctx.fillText(`${m.hp}`, pos.x, pos.y - (m.isBoss ? 68 : 48));
         }
 
-        // 5. Draw Floating Damage / Heal Popups
         for (let i = team.popups.length - 1; i >= 0; i--) {
           const pop = team.popups[i];
           pop.ny -= 0.002;
@@ -609,7 +686,6 @@
           if (pop.life <= 0) team.popups.splice(i, 1);
         }
 
-        // Update HUD
         document.getElementById(`score-${tKey.toLowerCase()}`).innerText = team.score;
         const hpRatio = (team.hp / team.maxHp) * 100;
         const fillEl = document.getElementById(`hp-fill-${tKey.toLowerCase()}`);
