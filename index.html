@@ -23,6 +23,8 @@
     .btn-start { background: #2ecc71; color: #fff; font-size: 16px; padding: 8px 20px; }
     .btn-reset { background: #e74c3c; color: #fff; }
     .btn-mute { background: #8e44ad; color: #fff; }
+    .btn-bot { background: #34495e; color: #f1c40f; border: 1px solid #f1c40f; }
+    .btn-bot.active { background: #f1c40f; color: #1a1a2e; }
     
     #status-banner {
       background: #0f3460; text-align: center; padding: 10px; font-size: 24px; font-weight: bold; color: #f1c40f;
@@ -65,6 +67,7 @@
       <button class="btn-test" onclick="setGameState('TEST_RIGHT')">4. ทดสอบขวา</button>
       <button class="btn-start" onclick="startGame()">5. เริ่มเกม!</button>
       <button class="btn-mute" id="mute-btn" onclick="toggleMute()">🔊 เสียง: เปิด</button>
+      <button class="btn-bot" id="bot-btn" onclick="toggleBots()">🤖 จำลอง 60 บอท</button>
       <button class="btn-reset" onclick="resetRoom()">ล้างห้อง</button>
     </div>
   </div>
@@ -96,7 +99,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
-    import { getDatabase, ref, set, onValue, remove } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+    import { getDatabase, ref, set, onValue, remove, update } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyDACPf9hCSqxd43IU98S2wCTgywcH_X05c",
@@ -110,6 +113,44 @@
 
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
+
+    // ==========================================
+    // 🤖 60-BOT STRESS TEST SIMULATOR
+    // ==========================================
+    let botInterval = null;
+    let botTick = 0;
+
+    window.toggleBots = () => {
+      const btn = document.getElementById('bot-btn');
+      if (botInterval) {
+        clearInterval(botInterval);
+        botInterval = null;
+        btn.classList.remove('active');
+        btn.innerText = "🤖 จำลอง 60 บอท";
+        // Remove only bot entries
+        const cleanUpdates = {};
+        for (let i = 1; i <= 60; i++) cleanUpdates[`bot_${i}`] = null;
+        update(ref(db, 'players'), cleanUpdates);
+      } else {
+        btn.classList.add('active');
+        btn.innerText = "⏹️ หยุดบอท (60)";
+        botInterval = setInterval(() => {
+          botTick += 0.15;
+          const batchPayload = {};
+          for (let i = 1; i <= 60; i++) {
+            const team = i <= 30 ? 'RED' : 'BLUE';
+            // Simulate realistic human swaying left & right + slight individual noise
+            const wave = Math.sin(botTick + (i * 0.25)) * 0.75;
+            batchPayload[`bot_${i}`] = {
+              t: team,
+              v: Number(wave.toFixed(2))
+            };
+          }
+          // Send all 60 updates to Firebase in real-time
+          update(ref(db, 'players'), batchPayload);
+        }, 120);
+      }
+    };
 
     // ==========================================
     // 🎵 RETRO POLYPHONIC 8-BIT SOUND ENGINE
@@ -155,34 +196,28 @@
       osc.stop(now + duration);
     }
 
-    // 1. เสียงเก็บลูกบาส (Rewarding Coin Ding: B5 -> E6)
     function playBasketDing() {
       initAudio();
-      playTone(987.77, 0.08, 'square', 0.12, 0);     // B5
-      playTone(1318.51, 0.25, 'square', 0.12, 0.07); // E6
+      playTone(987.77, 0.08, 'square', 0.12, 0);
+      playTone(1318.51, 0.25, 'square', 0.12, 0.07);
     }
 
-    // 2. เสียงเก็บดาวซิกแซก (Do - Mi - Sol: C5 -> E5 -> G5)
     function playStarBonus() {
       initAudio();
-      playTone(523.25, 0.10, 'triangle', 0.18, 0);    // Do (C5)
-      playTone(659.25, 0.10, 'triangle', 0.18, 0.09); // Mi (E5)
-      playTone(783.99, 0.28, 'triangle', 0.18, 0.18); // Sol (G5)
+      playTone(523.25, 0.10, 'triangle', 0.18, 0);
+      playTone(659.25, 0.10, 'triangle', 0.18, 0.09);
+      playTone(783.99, 0.28, 'triangle', 0.18, 0.18);
     }
 
-    // 3. เสียงโดนระเบิด (Explosion Noise + Low Drop)
     function playBombExplosion() {
       if (isMuted) return;
       initAudio();
       const now = audioCtx.currentTime;
-      
-      // White noise burst
       const bufferSize = audioCtx.sampleRate * 0.4;
       const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
       const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      
       const noise = audioCtx.createBufferSource();
       noise.buffer = buffer;
 
@@ -202,7 +237,6 @@
       noise.stop(now + 0.4);
     }
 
-    // 4. เสียงจบเกม (Victory Fanfare)
     function playWinFanfare() {
       initAudio();
       const notes = [523.25, 659.25, 783.99, 1046.50, 783.99, 1046.50];
@@ -211,19 +245,17 @@
       notes.forEach((f, i) => playTone(f, durs[i], 'square', 0.12, times[i]));
     }
 
-    // 5. เพลงพื้นหลัง Polyphonic สไตล์ Mario World 3 (Melody + Bass)
-    // โน้ตทำนองร่าเริงแบบ 8-bit (ความถี่ Hz, 0 = หยุดจังหวะ)
     const melodyLoop = [
-      659.25, 0, 523.25, 659.25, 783.99, 0, 392.00, 0,      // E5 - C5 E5 G5 - G4 -
-      523.25, 0, 392.00, 0, 329.63, 0, 440.00, 493.88,      // C5 - G4 - E4 - A4 B4
-      466.16, 440.00, 392.00, 659.25, 783.99, 880.00, 698.46, 783.99, // Bb4 A4 G4 E5 G5 A5 F5 G5
-      659.25, 523.25, 587.33, 493.88, 0, 0, 0, 0            // E5 C5 D5 B4 - - - -
+      659.25, 0, 523.25, 659.25, 783.99, 0, 392.00, 0,
+      523.25, 0, 392.00, 0, 329.63, 0, 440.00, 493.88,
+      466.16, 440.00, 392.00, 659.25, 783.99, 880.00, 698.46, 783.99,
+      659.25, 523.25, 587.33, 493.88, 0, 0, 0, 0
     ];
     const bassLoop = [
-      130.81, 0, 196.00, 0, 130.81, 0, 196.00, 0,           // C3 - G3 - C3 - G3 -
-      130.81, 0, 196.00, 0, 130.81, 0, 174.61, 196.00,      // C3 - G3 - C3 - F3 G3
-      164.81, 0, 196.00, 0, 174.61, 0, 220.00, 0,           // E3 - G3 - F3 - A3 -
-      196.00, 130.81, 146.83, 196.00, 130.81, 0, 0, 0       // G3 C3 D3 G3 C3 - - -
+      130.81, 0, 196.00, 0, 130.81, 0, 196.00, 0,
+      130.81, 0, 196.00, 0, 130.81, 0, 174.61, 196.00,
+      164.81, 0, 196.00, 0, 174.61, 0, 220.00, 0,
+      196.00, 130.81, 146.83, 196.00, 130.81, 0, 0, 0
     ];
 
     function startBGM(stepMs = 165) {
@@ -234,11 +266,8 @@
         if (isMuted || gameState !== 'PLAYING') return;
         const mFreq = melodyLoop[bgmStep % melodyLoop.length];
         const bFreq = bassLoop[bgmStep % bassLoop.length];
-        
-        // Polyphonic: เล่น 2 แชนแนลพร้อมกัน (Melody = Square, Bass = Triangle)
         if (mFreq > 0) playTone(mFreq, (stepMs / 1000) * 0.85, 'square', 0.045, 0);
         if (bFreq > 0) playTone(bFreq, (stepMs / 1000) * 0.9, 'triangle', 0.07, 0);
-        
         bgmStep++;
       }, stepMs);
     }
@@ -331,7 +360,7 @@
       document.getElementById('qr-box').classList.add('minimized');
       set(ref(db, 'control'), { state: 'PLAYING', ts: Date.now() });
 
-      startBGM(165); // เริ่มเล่นเพลงพื้นหลัง Polyphonic Loop
+      startBGM(165);
 
       clearInterval(gameTimer);
       clearInterval(spawnTimer);
@@ -348,7 +377,7 @@
           document.getElementById('status-banner').innerText = "🔥 15 วินาทีสุดท้าย: FEVER TIME! ตกมารัวๆ!";
           if (!isFeverTempo) {
             isFeverTempo = true;
-            startBGM(115); // เร่งจังหวะเพลงให้เร็วขึ้นตอน 15 วิสุดท้าย!
+            startBGM(115);
           }
         } else {
           clearInterval(gameTimer);
@@ -397,6 +426,7 @@
 
     window.resetRoom = () => {
       if (confirm("ต้องการล้างรายชื่อผู้เล่นทั้งหมดและเริ่มใหม่ใช่ไหม?")) {
+        if (botInterval) toggleBots();
         remove(ref(db, 'players'));
         setGameState('WAITING');
         document.getElementById('status-banner').innerText = "สแกน QR Code ด้านล่างเพื่อเลือกทีมและเตรียมพร้อม!";
@@ -434,7 +464,7 @@
           const targetX = gameState === 'TEST_LEFT' ? w * 0.2 : w * 0.8;
           const dist = Math.abs(bx - targetX);
           if (dist < 40) {
-            if (!team.targetHit) playBasketDing(); // เล่นเสียงติ๊งตอนแตะจุดแดงครั้งแรก
+            if (!team.targetHit) playBasketDing();
             team.targetHit = true;
           }
 
