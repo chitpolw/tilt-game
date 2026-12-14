@@ -22,6 +22,7 @@
     .btn-test { background: #3498db; color: #fff; }
     .btn-start { background: #2ecc71; color: #fff; font-size: 16px; padding: 8px 20px; }
     .btn-reset { background: #e74c3c; color: #fff; }
+    .btn-mute { background: #8e44ad; color: #fff; }
     
     #status-banner {
       background: #0f3460; text-align: center; padding: 10px; font-size: 24px; font-weight: bold; color: #f1c40f;
@@ -63,6 +64,7 @@
       <button class="btn-test" onclick="setGameState('TEST_CENTER')">3. กลับกลาง</button>
       <button class="btn-test" onclick="setGameState('TEST_RIGHT')">4. ทดสอบขวา</button>
       <button class="btn-start" onclick="startGame()">5. เริ่มเกม!</button>
+      <button class="btn-mute" id="mute-btn" onclick="toggleMute()">🔊 เสียง: เปิด</button>
       <button class="btn-reset" onclick="resetRoom()">ล้างห้อง</button>
     </div>
   </div>
@@ -109,16 +111,157 @@
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
 
-    // Generate QR Code pointing to play.html in the same folder
+    // ==========================================
+    // 🎵 RETRO POLYPHONIC 8-BIT SOUND ENGINE
+    // ==========================================
+    let audioCtx = null;
+    let isMuted = false;
+    let bgmInterval = null;
+    let bgmStep = 0;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    window.toggleMute = () => {
+      initAudio();
+      isMuted = !isMuted;
+      document.getElementById('mute-btn').innerText = isMuted ? "🔇 เสียง: ปิด" : "🔊 เสียง: เปิด";
+      if (isMuted) stopBGM();
+      else if (gameState === 'PLAYING') startBGM(timeLeft <= 15 ? 115 : 165);
+    };
+
+    function playTone(freq, duration, type = 'square', vol = 0.08, delay = 0) {
+      if (isMuted || !audioCtx || freq <= 0) return;
+      const now = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    // 1. เสียงเก็บลูกบาส (Rewarding Coin Ding: B5 -> E6)
+    function playBasketDing() {
+      initAudio();
+      playTone(987.77, 0.08, 'square', 0.12, 0);     // B5
+      playTone(1318.51, 0.25, 'square', 0.12, 0.07); // E6
+    }
+
+    // 2. เสียงเก็บดาวซิกแซก (Do - Mi - Sol: C5 -> E5 -> G5)
+    function playStarBonus() {
+      initAudio();
+      playTone(523.25, 0.10, 'triangle', 0.18, 0);    // Do (C5)
+      playTone(659.25, 0.10, 'triangle', 0.18, 0.09); // Mi (E5)
+      playTone(783.99, 0.28, 'triangle', 0.18, 0.18); // Sol (G5)
+    }
+
+    // 3. เสียงโดนระเบิด (Explosion Noise + Low Drop)
+    function playBombExplosion() {
+      if (isMuted) return;
+      initAudio();
+      const now = audioCtx.currentTime;
+      
+      // White noise burst
+      const bufferSize = audioCtx.sampleRate * 0.4;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(800, now);
+      filter.frequency.exponentialRampToValueAtTime(80, now + 0.4);
+
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      noise.start(now);
+      noise.stop(now + 0.4);
+    }
+
+    // 4. เสียงจบเกม (Victory Fanfare)
+    function playWinFanfare() {
+      initAudio();
+      const notes = [523.25, 659.25, 783.99, 1046.50, 783.99, 1046.50];
+      const times = [0, 0.12, 0.24, 0.36, 0.54, 0.68];
+      const durs  = [0.1, 0.1, 0.1, 0.15, 0.12, 0.4];
+      notes.forEach((f, i) => playTone(f, durs[i], 'square', 0.12, times[i]));
+    }
+
+    // 5. เพลงพื้นหลัง Polyphonic สไตล์ Mario World 3 (Melody + Bass)
+    // โน้ตทำนองร่าเริงแบบ 8-bit (ความถี่ Hz, 0 = หยุดจังหวะ)
+    const melodyLoop = [
+      659.25, 0, 523.25, 659.25, 783.99, 0, 392.00, 0,      // E5 - C5 E5 G5 - G4 -
+      523.25, 0, 392.00, 0, 329.63, 0, 440.00, 493.88,      // C5 - G4 - E4 - A4 B4
+      466.16, 440.00, 392.00, 659.25, 783.99, 880.00, 698.46, 783.99, // Bb4 A4 G4 E5 G5 A5 F5 G5
+      659.25, 523.25, 587.33, 493.88, 0, 0, 0, 0            // E5 C5 D5 B4 - - - -
+    ];
+    const bassLoop = [
+      130.81, 0, 196.00, 0, 130.81, 0, 196.00, 0,           // C3 - G3 - C3 - G3 -
+      130.81, 0, 196.00, 0, 130.81, 0, 174.61, 196.00,      // C3 - G3 - C3 - F3 G3
+      164.81, 0, 196.00, 0, 174.61, 0, 220.00, 0,           // E3 - G3 - F3 - A3 -
+      196.00, 130.81, 146.83, 196.00, 130.81, 0, 0, 0       // G3 C3 D3 G3 C3 - - -
+    ];
+
+    function startBGM(stepMs = 165) {
+      stopBGM();
+      if (isMuted) return;
+      initAudio();
+      bgmInterval = setInterval(() => {
+        if (isMuted || gameState !== 'PLAYING') return;
+        const mFreq = melodyLoop[bgmStep % melodyLoop.length];
+        const bFreq = bassLoop[bgmStep % bassLoop.length];
+        
+        // Polyphonic: เล่น 2 แชนแนลพร้อมกัน (Melody = Square, Bass = Triangle)
+        if (mFreq > 0) playTone(mFreq, (stepMs / 1000) * 0.85, 'square', 0.045, 0);
+        if (bFreq > 0) playTone(bFreq, (stepMs / 1000) * 0.9, 'triangle', 0.07, 0);
+        
+        bgmStep++;
+      }, stepMs);
+    }
+
+    function stopBGM() {
+      if (bgmInterval) {
+        clearInterval(bgmInterval);
+        bgmInterval = null;
+      }
+    }
+
+    // ==========================================
+    // 🎮 GAME & FIREBASE LOGIC
+    // ==========================================
     const playUrl = window.location.href.replace('index.html', '').replace(/\/$/, '') + '/play.html';
     document.getElementById('qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(playUrl)}`;
 
-    // Game State
     let gameState = 'WAITING';
     let players = {};
     let timeLeft = 60;
     let gameTimer = null;
     let spawnTimer = null;
+    let isFeverTempo = false;
 
     const teams = {
       RED: { canvas: document.getElementById('canvas-red'), ctx: null, basketX: 0.5, score: 0, items: [], targetHit: false },
@@ -136,7 +279,6 @@
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
 
-    // Listen to players
     onValue(ref(db, 'players'), (snapshot) => {
       players = snapshot.val() || {};
       let rCount = 0, bCount = 0;
@@ -148,8 +290,9 @@
       document.getElementById('count-blue').innerText = bCount;
     });
 
-    // Host Controls
     window.setGameState = (state) => {
+      initAudio();
+      stopBGM();
       gameState = state;
       clearInterval(gameTimer);
       clearInterval(spawnTimer);
@@ -160,6 +303,7 @@
 
       const banner = document.getElementById('status-banner');
       if (state === 'CALIBRATE') {
+        playTone(440, 0.15, 'sine', 0.1);
         banner.innerText = "🎯 ถือมือถือแนวนอนตั้งตรง! ระบบกำลังตั้งศูนย์ 0°...";
         set(ref(db, 'control'), { state: 'CALIBRATE', ts: Date.now() });
       } else if (state === 'TEST_LEFT') {
@@ -175,14 +319,19 @@
     };
 
     window.startGame = () => {
+      initAudio();
       gameState = 'PLAYING';
       timeLeft = 60;
+      isFeverTempo = false;
+      bgmStep = 0;
       teams.RED.score = 0;
       teams.BLUE.score = 0;
       teams.RED.basketX = 0.5;
       teams.BLUE.basketX = 0.5;
       document.getElementById('qr-box').classList.add('minimized');
       set(ref(db, 'control'), { state: 'PLAYING', ts: Date.now() });
+
+      startBGM(165); // เริ่มเล่นเพลงพื้นหลัง Polyphonic Loop
 
       clearInterval(gameTimer);
       clearInterval(spawnTimer);
@@ -197,9 +346,15 @@
           document.getElementById('status-banner').innerText = "🟡 ช่วงที่ 2: ระวังระเบิด💣 และบอลโบนัสซิกแซก⭐!";
         } else if (timeLeft > 0) {
           document.getElementById('status-banner').innerText = "🔥 15 วินาทีสุดท้าย: FEVER TIME! ตกมารัวๆ!";
+          if (!isFeverTempo) {
+            isFeverTempo = true;
+            startBGM(115); // เร่งจังหวะเพลงให้เร็วขึ้นตอน 15 วิสุดท้าย!
+          }
         } else {
           clearInterval(gameTimer);
           clearInterval(spawnTimer);
+          stopBGM();
+          playWinFanfare();
           gameState = 'ENDED';
           const winner = teams.RED.score > teams.BLUE.score ? "🏆 ทีมสีแดง ชนะ!" : 
                          teams.BLUE.score > teams.RED.score ? "🏆 ทีมสีน้ำเงิน ชนะ!" : "🤝 เสมอกัน!";
@@ -207,23 +362,17 @@
         }
       }, 1000);
 
-      // Spawner Loop
       let tick = 0;
       spawnTimer = setInterval(() => {
         if (gameState !== 'PLAYING') return;
         tick++;
 
-        // Phase 1 (60-41s): Slow, 1 ball every 2.4s
         if (timeLeft > 40 && tick % 6 === 0) {
           spawnWave(1, false, false);
-        }
-        // Phase 2 (40-16s): Medium, 1-2 items, bombs & zigzag every 1.6s
-        else if (timeLeft <= 40 && timeLeft > 15 && tick % 4 === 0) {
+        } else if (timeLeft <= 40 && timeLeft > 15 && tick % 4 === 0) {
           const count = Math.random() > 0.5 ? 2 : 1;
           spawnWave(count, true, true);
-        }
-        // Phase 3 (15-1s): Chaos! Every 0.8s
-        else if (timeLeft <= 15 && tick % 2 === 0) {
+        } else if (timeLeft <= 15 && tick % 2 === 0) {
           const count = Math.random() > 0.4 ? 2 : 1;
           spawnWave(count, true, true, 1.35);
         }
@@ -241,7 +390,6 @@
         const baseSpeed = (type === 'BONUS' ? 0.0045 : 0.0035) * speedMult;
         const itemData = { x, y: -0.05, type, speed: baseSpeed, phase: Math.random() * Math.PI * 2 };
         
-        // Spawn identical items for fairness
         teams.RED.items.push({ ...itemData });
         teams.BLUE.items.push({ ...itemData });
       }
@@ -256,7 +404,6 @@
       }
     };
 
-    // Main Render & Physics Loop (60 FPS)
     function updateAndDraw() {
       ['RED', 'BLUE'].forEach(teamKey => {
         const team = teams[teamKey];
@@ -266,7 +413,6 @@
 
         ctx.clearRect(0, 0, w, h);
 
-        // Calculate average tilt of team
         const teamPlayers = Object.values(players).filter(p => p.t === teamKey);
         let avgTilt = 0;
         if (teamPlayers.length > 0) {
@@ -274,7 +420,6 @@
           avgTilt = sum / teamPlayers.length;
         }
 
-        // Velocity-based basket movement (เอียงเร็วเลื่อนเร็ว เอียงช้าเลื่อนช้า ตั้งตรงหยุด)
         if (gameState !== 'WAITING' && gameState !== 'CALIBRATE') {
           team.basketX += avgTilt * 0.018;
           team.basketX = Math.max(0.08, Math.min(0.92, team.basketX));
@@ -285,11 +430,13 @@
         const basketH = 24;
         const bx = team.basketX * w;
 
-        // Draw Test Target (Red/Green Circle) during TEST_LEFT / TEST_RIGHT
         if (gameState === 'TEST_LEFT' || gameState === 'TEST_RIGHT') {
           const targetX = gameState === 'TEST_LEFT' ? w * 0.2 : w * 0.8;
           const dist = Math.abs(bx - targetX);
-          if (dist < 40) team.targetHit = true;
+          if (dist < 40) {
+            if (!team.targetHit) playBasketDing(); // เล่นเสียงติ๊งตอนแตะจุดแดงครั้งแรก
+            team.targetHit = true;
+          }
 
           ctx.beginPath();
           ctx.arc(targetX, basketY, 35, 0, Math.PI * 2);
@@ -305,7 +452,6 @@
           ctx.fillText(team.targetHit ? 'สำเร็จ!' : 'เป้าหมาย', targetX, basketY + 5);
         }
 
-        // Draw Individual Player Dots above basket
         teamPlayers.forEach((p, idx) => {
           const dotX = (0.5 + (p.v || 0) * 0.42) * w;
           const dotY = basketY - 35 - (idx % 4) * 10;
@@ -315,7 +461,6 @@
           ctx.fill();
         });
 
-        // Draw Basket
         ctx.fillStyle = teamKey === 'RED' ? '#ff4757' : '#1e90ff';
         ctx.beginPath();
         ctx.roundRect(bx - basketW / 2, basketY - basketH / 2, basketW, basketH, 10);
@@ -324,7 +469,6 @@
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        // Update & Draw Falling Items
         if (gameState === 'PLAYING') {
           for (let i = team.items.length - 1; i >= 0; i--) {
             const item = team.items[i];
@@ -337,18 +481,23 @@
             const ix = item.x * w;
             const iy = item.y * h;
 
-            // Draw Emoji Icon
             ctx.font = '34px sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             const icon = item.type === 'BALL' ? '🏀' : item.type === 'BOMB' ? '💣' : '⭐';
             ctx.fillText(icon, ix, iy);
 
-            // Check Collision with Basket
             if (Math.abs(iy - basketY) < 25 && Math.abs(ix - bx) < basketW / 2 + 15) {
-              if (item.type === 'BALL') team.score += 10;
-              else if (item.type === 'BONUS') team.score += 30;
-              else if (item.type === 'BOMB') team.score = Math.max(0, team.score - 20);
+              if (item.type === 'BALL') {
+                team.score += 10;
+                playBasketDing();
+              } else if (item.type === 'BONUS') {
+                team.score += 30;
+                playStarBonus();
+              } else if (item.type === 'BOMB') {
+                team.score = Math.max(0, team.score - 20);
+                playBombExplosion();
+              }
               
               team.items.splice(i, 1);
               continue;
