@@ -6,38 +6,51 @@
   <title>Monster Hunter Controller</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; user-select: none; }
-    body { background: #121212; color: white; height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 15px; overflow: hidden; }
+    body {
+      background: #121212; color: white; height: 100dvh; display: flex; flex-direction: column;
+      justify-content: center; align-items: center; text-align: center; padding: 12px; overflow: hidden;
+    }
     
-    .card { background: #1e272e; padding: 22px; border-radius: 16px; width: 100%; max-width: 400px; box-shadow: 0 8px 25px rgba(0,0,0,0.5); }
-    h1 { font-size: 24px; margin-bottom: 10px; }
-    .guide-box { background: rgba(255,255,255,0.08); padding: 12px; border-radius: 10px; text-align: left; font-size: 14px; margin-bottom: 18px; line-height: 1.6; }
+    .card { background: #1e272e; padding: 20px; border-radius: 16px; width: 100%; max-width: 400px; box-shadow: 0 8px 25px rgba(0,0,0,0.5); }
+    h1 { font-size: 22px; margin-bottom: 10px; }
+    .guide-box { background: rgba(255,255,255,0.08); padding: 12px; border-radius: 10px; text-align: left; font-size: 14px; margin-bottom: 16px; line-height: 1.5; }
     
     .team-btns { display: flex; gap: 12px; }
-    button { flex: 1; padding: 16px; border: none; border-radius: 12px; font-size: 18px; font-weight: bold; color: white; cursor: pointer; }
+    .team-btns button { flex: 1; padding: 15px; border: none; border-radius: 12px; font-size: 18px; font-weight: bold; color: white; cursor: pointer; }
     .btn-red { background: #ff4757; }
     .btn-blue { background: #1e90ff; }
 
-    /* Controller UI */
-    #ctrl-screen { display: none; width: 100%; height: 100%; flex-direction: column; justify-content: space-between; align-items: center; padding: 10px 0; }
+    /* Controller UI (ปรับขนาดให้พอดีหน้าจอ iPhone 15) */
+    #ctrl-screen {
+      display: none; width: 100%; height: 100%; flex-direction: column;
+      justify-content: space-evenly; align-items: center; padding: 4px 0;
+    }
     
     .compass-box {
-      width: 220px; height: 115px; border-top-left-radius: 120px; border-top-right-radius: 120px;
-      border: 4px solid rgba(255,255,255,0.4); border-bottom: none; position: relative; margin-top: 10px;
+      width: 190px; height: 98px; border-top-left-radius: 100px; border-top-right-radius: 100px;
+      border: 4px solid rgba(255,255,255,0.4); border-bottom: none; position: relative; flex-shrink: 0;
     }
     #needle {
-      width: 6px; height: 95px; background: #f1c40f; position: absolute; bottom: 0; left: 50%;
+      width: 6px; height: 80px; background: #f1c40f; position: absolute; bottom: 0; left: 50%;
       transform-origin: bottom center; transform: translateX(-50%) rotate(0deg); border-radius: 4px;
     }
 
     #action-feedback {
-      width: 90%; padding: 25px 15px; border-radius: 16px; background: rgba(0,0,0,0.4); border: 2px solid rgba(255,255,255,0.3);
-      font-size: 22px; font-weight: bold; transition: 0.1s;
+      width: 92%; padding: 16px 12px; border-radius: 14px; background: rgba(0,0,0,0.4); border: 2px solid rgba(255,255,255,0.3);
+      font-size: 20px; font-weight: bold; transition: 0.1s; flex-shrink: 0;
     }
-    .flash-atk { background: #e74c3c !important; transform: scale(1.05); }
-    .flash-heal { background: #2ecc71 !important; transform: scale(1.05); }
+    .flash-atk { background: #e74c3c !important; transform: scale(1.04); }
+    .flash-heal { background: #2ecc71 !important; transform: scale(1.04); }
 
-    .fallback-btns { display: flex; gap: 8px; width: 90%; }
-    .fallback-btns button { padding: 10px; font-size: 13px; background: rgba(255,255,255,0.15); border-radius: 8px; }
+    .fallback-wrap {
+      width: 92%; display: flex; flex-direction: column; align-items: center; gap: 6px; flex-shrink: 0;
+    }
+    .fallback-btns { display: flex; gap: 8px; width: 100%; }
+    .fallback-btns button {
+      flex: 1; padding: 12px 6px; font-size: 14px; font-weight: bold; color: white;
+      background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.35); border-radius: 10px; cursor: pointer;
+    }
+    .fallback-btns button:active { background: rgba(255,255,255,0.4); }
   </style>
 </head>
 <body>
@@ -60,8 +73,8 @@
   <!-- Active Controller -->
   <div id="ctrl-screen">
     <div>
-      <h2 id="team-header">ทีมของคุณ</h2>
-      <div style="font-size: 13px; opacity: 0.8;">องศาปัจจุบัน: <span id="angle-val">0</span>°</div>
+      <h2 id="team-header" style="font-size: 20px;">ทีมของคุณ</h2>
+      <div style="font-size: 13px; opacity: 0.85;">องศาปัจจุบัน: <span id="angle-val">0</span>°</div>
     </div>
 
     <!-- 180-degree Visual Compass -->
@@ -71,12 +84,12 @@
 
     <div id="action-feedback">
       ⚔️ เขย่าขึ้น-ลง = ตี<br>
-      <span style="font-size: 16px; font-weight: normal;">💚 เขย่าซ้าย-ขวา = เติมเลือด</span>
+      <span style="font-size: 15px; font-weight: normal;">💚 เขย่าซ้าย-ขวา = เติมเลือด</span>
     </div>
 
-    <!-- Manual Aim Override (เผื่อมือถือรุ่นเก่าไม่มีเข็มทิศ) -->
-    <div style="width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px;">
-      <div style="font-size: 12px; opacity: 0.7;">ปุ่มล็อกทิศสำรอง (กรณีเข็มทิศไม่ขยับ):</div>
+    <!-- Manual Aim Override (แสดงครบทั้ง 3 ปุ่มบนทุกหน้าจอ) -->
+    <div class="fallback-wrap">
+      <div style="font-size: 12px; opacity: 0.8;">ปุ่มล็อกทิศสำรอง (กรณีเข็มทิศไม่หมุน):</div>
       <div class="fallback-btns">
         <button onclick="manualAim(-60)">⬅️ ซ้าย</button>
         <button onclick="calibrateNow()">🎯 ตั้งตรง (0°)</button>
@@ -106,11 +119,10 @@
     let myTeam = null;
     let rawAlpha = 0;
     let zeroAlpha = 0;
-    let currentAngle = 0; // -90 to +90
+    let currentAngle = 0;
     let lastShakeTime = 0;
 
     window.joinTeam = async (team) => {
-      // Request iOS 13+ Motion & Orientation Permissions
       if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
         try { await DeviceMotionEvent.requestPermission(); } catch (e) {}
       }
@@ -168,9 +180,7 @@
     }
 
     function startSensors() {
-      // 1. Compass Orientation (Left/Right 180 deg)
       window.addEventListener('deviceorientation', (e) => {
-        // Use webkitCompassHeading for iOS or alpha for Android
         const heading = e.webkitCompassHeading !== undefined ? e.webkitCompassHeading : (360 - (e.alpha || 0));
         rawAlpha = heading;
 
@@ -178,31 +188,26 @@
         if (diff > 180) diff -= 360;
         if (diff < -180) diff += 360;
 
-        // Clamp between -85 and +85 degrees
         currentAngle = Math.max(-85, Math.min(85, diff));
         updateCompassUI();
       });
 
-      // 2. Shake Direction Detection (Vertical = Attack, Horizontal = Heal)
       window.addEventListener('devicemotion', (e) => {
         const acc = e.acceleration || e.accelerationIncludingGravity;
         if (!acc) return;
 
         const now = Date.now();
-        if (now - lastShakeTime < 180) return; // Throttle max 5 hits/sec
+        if (now - lastShakeTime < 180) return;
 
-        const ax = Math.abs(acc.x || 0); // Horizontal (Left-Right)
-        const ay = Math.abs(acc.y || 0); // Vertical (Up-Down)
+        const ax = Math.abs(acc.x || 0);
+        const ay = Math.abs(acc.y || 0);
 
-        // Threshold for intentional shake
         if (ay > 14 && ay > ax * 1.25) {
-          // VERTICAL SHAKE -> ATTACK! (Scale power with shake intensity)
           lastShakeTime = now;
           const power = Math.min(60, Math.round(ay * 1.4));
           triggerFeedback('atk', power);
           sendUpdate(power, 0);
         } else if (ax > 14 && ax > ay * 1.25) {
-          // HORIZONTAL SHAKE -> HEAL!
           lastShakeTime = now;
           const power = Math.min(60, Math.round(ax * 1.4));
           triggerFeedback('heal', power);
@@ -210,7 +215,6 @@
         }
       });
 
-      // Periodic angle sync even when not shaking (every 400ms)
       setInterval(() => {
         if (myTeam && Date.now() - lastShakeTime > 400) {
           sendUpdate(0, 0);
@@ -229,7 +233,7 @@
       }
       setTimeout(() => {
         box.className = '';
-        box.innerHTML = `⚔️ เขย่าขึ้น-ลง = ตี<br><span style="font-size: 16px; font-weight: normal;">💚 เขย่าซ้าย-ขวา = เติมเลือด</span>`;
+        box.innerHTML = `⚔️ เขย่าขึ้น-ลง = ตี<br><span style="font-size: 15px; font-weight: normal;">💚 เขย่าซ้าย-ขวา = เติมเลือด</span>`;
       }, 250);
     }
   </script>
